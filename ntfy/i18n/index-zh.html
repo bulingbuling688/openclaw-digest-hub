@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>OpenClaw 推送消息</title>
+
+    <!-- Mobile view -->
+    <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+    <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1" />
+    <meta name="HandheldFriendly" content="true" />
+
+    <!-- Mobile browsers, background color -->
+    <meta name="theme-color" content="#317f6f" />
+    <meta name="msapplication-navbutton-color" content="#317f6f" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="#317f6f" />
+    <link rel="apple-touch-icon" href="/static/images/apple-touch-icon.png" sizes="180x180" />
+    <link rel="mask-icon" href="/static/images/mask-icon.svg" color="#317f6f" />
+
+    <!-- Favicon, see favicon.io -->
+    <link rel="icon" type="image/png" href="/static/images/favicon.ico" />
+
+    <!-- Previews in Google, Slack, WhatsApp, etc. -->
+    <meta
+      name="description"
+      content="OpenClaw 推送消息展示，用于查看自动化信息流是否正常运行。"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:site_name" content="openclaw" />
+    <meta property="og:title" content="openclaw" />
+    <meta
+      property="og:description"
+      content="OpenClaw 推送消息展示，用于查看自动化信息流是否正常运行。"
+    />
+    <meta property="og:image" content="/static/images/ntfy.png" />
+    <meta property="og:url" content="https://openclaw.chatapi.fun" />
+
+    <!-- Never index -->
+    <meta name="robots" content="noindex, nofollow" />
+
+    <!-- Style overrides & fonts -->
+    <link rel="stylesheet" href="/static/css/app.css" type="text/css" />
+    <link rel="stylesheet" href="/static/css/fonts.css" type="text/css" />
+
+    <!-- PWA -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      (() => {
+        const topicLabels = {
+          "openclaw-digest": "知乎关注",
+          "crossborder-digest": "跨境电商推送",
+          "ai-news-digest": "AI资讯推送"
+        };
+        const defaultTopicsVersion = "20260709-three-digests-v1";
+        const defaultTopicsKey = "openclawDefaultTopicsVersion";
+        const baseUrl = window.location.origin;
+        const dbName = localStorage.getItem("user") ? `ntfy-${localStorage.getItem("user")}` : "ntfy";
+
+        const createStore = (db, name, options, indexes) => {
+          if (db.objectStoreNames.contains(name)) return;
+          const store = db.createObjectStore(name, options);
+          for (const index of indexes) {
+            store.createIndex(index.name, index.keyPath, index.options || {});
+          }
+        };
+
+        const openNtfyDb = () => new Promise((resolve, reject) => {
+          const request = indexedDB.open(dbName, 3);
+          request.onupgradeneeded = () => {
+            const db = request.result;
+            createStore(db, "subscriptions", { keyPath: "id" }, [
+              { name: "baseUrl", keyPath: "baseUrl" },
+              { name: "[baseUrl+mutedUntil]", keyPath: ["baseUrl", "mutedUntil"] }
+            ]);
+            createStore(db, "notifications", { keyPath: "id" }, [
+              { name: "sequenceId", keyPath: "sequenceId" },
+              { name: "subscriptionId", keyPath: "subscriptionId" },
+              { name: "time", keyPath: "time" },
+              { name: "new", keyPath: "new" },
+              { name: "[subscriptionId+new]", keyPath: ["subscriptionId", "new"] },
+              { name: "[subscriptionId+sequenceId]", keyPath: ["subscriptionId", "sequenceId"] }
+            ]);
+            createStore(db, "users", { keyPath: "baseUrl" }, [
+              { name: "username", keyPath: "username" }
+            ]);
+            createStore(db, "prefs", { keyPath: "key" }, []);
+          };
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+
+        const getStoreValue = (store, key) => new Promise((resolve, reject) => {
+          const request = store.get(key);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+
+        const putStoreValue = (store, value) => new Promise((resolve, reject) => {
+          const request = store.put(value);
+          request.onsuccess = () => resolve();
+          request.onerror = () => reject(request.error);
+        });
+
+        const ensureDefaultTopics = async () => {
+          const db = await openNtfyDb();
+          const transaction = db.transaction("subscriptions", "readwrite");
+          const store = transaction.objectStore("subscriptions");
+          let changed = false;
+          for (const [topic, displayName] of Object.entries(topicLabels)) {
+            const id = `${baseUrl}/${topic}`;
+            const existing = await getStoreValue(store, id);
+            const next = {
+              ...(existing || {}),
+              id,
+              baseUrl,
+              topic,
+              displayName,
+              mutedUntil: existing?.mutedUntil || 0,
+              last: existing?.last || null,
+              internal: false
+            };
+            if (!existing || existing.displayName !== displayName || existing.internal) {
+              await putStoreValue(store, next);
+              changed = true;
+            }
+          }
+          db.close();
+          if (changed && localStorage.getItem(defaultTopicsKey) !== defaultTopicsVersion) {
+            localStorage.setItem(defaultTopicsKey, defaultTopicsVersion);
+            window.location.replace("/openclaw-digest");
+          }
+        };
+
+        const resetLocalNtfyCache = async () => {
+          const resetKey = "openclawLocalCacheResetVersion";
+          const resetVersion = "20260708-local-ntfy-db-reset-v3-crossborder-only-latest";
+          if (localStorage.getItem(resetKey) === resetVersion) return false;
+
+          const names = new Set(["ntfy", dbName]);
+          if (indexedDB.databases) {
+            try {
+              const databases = await indexedDB.databases();
+              for (const database of databases) {
+                if (database.name && database.name.startsWith("ntfy")) names.add(database.name);
+              }
+            } catch (error) {
+              console.warn("[OpenClaw] IndexedDB database listing skipped", error);
+            }
+          }
+
+          const deleteDatabase = (name) => new Promise((resolve, reject) => {
+            const request = indexedDB.deleteDatabase(name);
+            const timeout = window.setTimeout(() => resolve(false), 2500);
+            request.onsuccess = () => {
+              window.clearTimeout(timeout);
+              resolve(true);
+            };
+            request.onerror = () => {
+              window.clearTimeout(timeout);
+              reject(request.error);
+            };
+            request.onblocked = () => console.warn(`[OpenClaw] IndexedDB reset blocked for ${name}`);
+          });
+
+          let changed = false;
+          for (const name of names) {
+            changed = (await deleteDatabase(name)) || changed;
+          }
+          localStorage.setItem(resetKey, resetVersion);
+          return changed;
+        };
+
+        const relabelTopics = () => {
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          const textNodes = [];
+          while (walker.nextNode()) textNodes.push(walker.currentNode);
+          for (const node of textNodes) {
+            const text = (node.nodeValue || "").trim();
+            if (topicLabels[text]) node.nodeValue = node.nodeValue.replace(text, topicLabels[text]);
+          }
+        };
+
+        const patchLocalDuplicateCrossborderMessage = async () => {
+          const patchKey = "openclawLocalMessagePatchVersion";
+          const patchVersion = "20260709-dedupe-crossborder-and-remove-bad-fallback-pTercCpf9uvw";
+          if (localStorage.getItem(patchKey) === patchVersion) return false;
+
+          const duplicate = "\n\n赋能商家出海欧洲 连连数字收款服务全面覆盖TikTok Shop欧洲13国 中华网\n\n中文：";
+          let changed = false;
+          const db = await openNtfyDb();
+          await new Promise((resolve, reject) => {
+            const transaction = db.transaction("notifications", "readwrite");
+            const store = transaction.objectStore("notifications");
+            const request = store.openCursor();
+            request.onsuccess = () => {
+              const cursor = request.result;
+              if (!cursor) return;
+              const value = cursor.value || {};
+              const message = String(value.message || "");
+              const localId = String(value.id || value.mid || "");
+              const isBadFallback = localId.includes("pTercCpf9uvw")
+                || (message.includes("亚马逊日本站如何修改产品的类目节点") && message.includes("模型翻译暂不可用"));
+              if (isBadFallback) {
+                cursor.delete();
+                changed = true;
+              } else if (message.includes(duplicate)) {
+                value.message = message.replace(duplicate, "\n\n中文：");
+                cursor.update(value);
+                changed = true;
+              }
+              cursor.continue();
+            };
+            request.onerror = () => reject(request.error);
+            transaction.oncomplete = () => resolve();
+            transaction.onerror = () => reject(transaction.error);
+          });
+          db.close();
+          localStorage.setItem(patchKey, patchVersion);
+          return changed;
+        };
+
+        resetLocalNtfyCache()
+          .then((reset) => ensureDefaultTopics()
+            .then(() => patchLocalDuplicateCrossborderMessage())
+            .then((patched) => {
+              if (reset) window.location.replace("/openclaw-digest");
+              else if (patched) window.location.reload();
+            }))
+          .catch((error) => console.warn("[OpenClaw] Local cache reset skipped", error));
+        const startRelabel = () => {
+          relabelTopics();
+          new MutationObserver(relabelTopics).observe(document.body, { childList: true, subtree: true, characterData: true });
+        };
+        if (document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", startRelabel, { once: true });
+        } else {
+          startRelabel();
+        }
+      })();
+    </script>
+    <script type="module" crossorigin src="/static/media/index-BgG53Xon-openclaw-v8.js?v=20260709-hide-notification-alert"></script>
+  <script>try{localStorage.setItem("i18nextLng","zh_Hans");document.cookie="i18next=zh_Hans; Path=/; Max-Age=31536000; SameSite=Lax"}catch(e){}</script>
+
+  <script>
+    (() => {
+      const openclawHideDocsNav = () => {
+        const labels = Array.from(document.querySelectorAll("span, p, div"));
+        for (const label of labels) {
+          const labelText = (label.textContent || "").trim();
+          if (labelText !== "文档" && labelText !== "Documentation") continue;
+          const item = label.closest('[role="button"], a, li, .MuiListItemButton-root');
+          if (!item) continue;
+          if ((item.textContent || "").trim() !== labelText) continue;
+          const siblings = item.parentElement
+            ? Array.from(item.parentElement.children).map((node) => (node.textContent || "").trim())
+            : [];
+          const navContext = siblings.includes("设置") && siblings.includes("发布通知");
+          const href = item.getAttribute("href") || "";
+          if (!navContext && !href.includes("/docs")) continue;
+          item.style.display = "none";
+          item.setAttribute("aria-hidden", "true");
+          item.setAttribute("tabindex", "-1");
+        }
+      };
+      const start = () => {
+        openclawHideDocsNav();
+        new MutationObserver(openclawHideDocsNav).observe(document.body, { childList: true, subtree: true });
+      };
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", start, { once: true });
+      } else {
+        start();
+      }
+    })();
+  </script>
+
+
+  <script>
+    (() => {
+      const openclawDisplayTopicTitle = () => {
+        for (const header of document.querySelectorAll("header")) {
+          for (const title of header.querySelectorAll(".MuiTypography-root, [class*='MuiTypography']")) {
+            if ((title.textContent || "").trim() === "openclaw-digest") {
+              title.textContent = "openclaw";
+            }
+          }
+        }
+      };
+      const start = () => {
+        openclawDisplayTopicTitle();
+        new MutationObserver(openclawDisplayTopicTitle).observe(document.body, {
+          childList: true,
+          subtree: true,
+          characterData: true
+        });
+      };
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", start, { once: true });
+      } else {
+        start();
+      }
+    })();
+  </script>
+  </head>
+  <body>
+    <noscript>
+      OpenClaw 网页端需要启用 JavaScript 才能显示推送消息。
+    </noscript>
+    <div id="root"></div>
+    <script src="/config.js"></script>
+  </body>
+</html>

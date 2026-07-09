@@ -1,0 +1,22 @@
+services:
+  ntfy:
+    image: binwiederhier/ntfy:latest
+    container_name: openclaw-ntfy
+    command: serve
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+    networks:
+      openclaw_ntfy_net:
+        ipv4_address: 172.24.184.10
+    volumes:
+      - ./config:/etc/ntfy:ro
+      - ./cache:/var/cache/ntfy
+
+networks:
+  openclaw_ntfy_net:
+    name: openclaw-ntfy-net
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.24.184.0/24

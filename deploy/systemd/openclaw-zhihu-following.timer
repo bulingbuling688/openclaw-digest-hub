@@ -1,0 +1,10 @@
+[Unit]
+Description=Run OpenClaw Zhihu following digest daily at 00:00 Beijing time
+
+[Timer]
+OnCalendar=*-*-* 16:00:00
+Persistent=true
+Unit=openclaw-zhihu-following.service
+
+[Install]
+WantedBy=timers.target

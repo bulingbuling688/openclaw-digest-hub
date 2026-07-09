@@ -1,0 +1,12 @@
+[Unit]
+Description=Run OpenClaw AI news digest three times daily
+
+[Timer]
+OnCalendar=*-*-* 01:20:00
+OnCalendar=*-*-* 07:20:00
+OnCalendar=*-*-* 13:20:00
+Persistent=true
+Unit=openclaw-ai-news.service
+
+[Install]
+WantedBy=timers.target

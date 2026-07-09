@@ -1,0 +1,13 @@
+[Unit]
+Description=OpenClaw Zhihu following digest push
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=bulingbuling689
+Group=bulingbuling689
+WorkingDirectory=/opt/apps/openclaw-rss-digest
+Environment=HOME=/home/bulingbuling689
+Environment=PATH=/home/bulingbuling689/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ExecStart=/usr/bin/python3 /opt/apps/openclaw-rss-digest/bin/zhihu_following_digest.py --max-new 10 --max-push 3

@@ -1,0 +1,15 @@
+[Unit]
+Description=OpenClaw AI news digest push
+Wants=network-online.target docker.service
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=bulingbuling689
+Group=bulingbuling689
+WorkingDirectory=/opt/apps/openclaw-rss-digest
+Environment=HOME=/home/bulingbuling689
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PATH=/home/bulingbuling689/.npm-global/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+TimeoutStartSec=180
+ExecStart=/usr/bin/python3 /opt/apps/openclaw-rss-digest/bin/ai_news_digest.py --max-new 20 --max-items 1 --feed-timeout 5
