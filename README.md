@@ -74,7 +74,7 @@ python3 bin/zhihu_following_digest.py --dry-run --max-push 2
 | 公开域名 | `https://openclaw.chatapi.fun` |
 | Nginx 配置 | `/etc/nginx/sites-available/openclaw-ntfy.conf` |
 | Cloudflare DNS | `openclaw.chatapi.fun` 现有受保护记录，本次未修改 |
-| TLS 证书 | 当前 HTTPS 由现网 Nginx/Cloudflare 配置提供，本仓库不提交证书 |
+| TLS 证书 | Let's Encrypt：`/etc/letsencrypt/live/openclaw.chatapi.fun/fullchain.pem` |
 | 环境文件 | 不提交；密钥保存在 `/home/bulingbuling689/.openclaw/secrets/` |
 
 ## 目录结构
@@ -135,3 +135,5 @@ systemctl reload nginx
 ## 维护记录
 
 - 2026-07-09：整理当前 VPS 可运行版本，建立干净 GitHub 发布目录；保留现网域名、Nginx、Docker Compose 和 systemd 运行方式。
+- 2026-07-09：修复 `openclaw.chatapi.fun` 443 server block 缺少证书路径的问题，使 HTTPS 严格校验返回 openclaw 证书。
+- 2026-07-09：清理误放在 `/etc/nginx/sites-enabled/` 的 openclaw 备份配置，消除重复 `server_name` 警告。
